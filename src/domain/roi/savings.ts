@@ -22,6 +22,9 @@ export interface SavingsOptions {
   tempoColor?: (day: string) => TempoColor | undefined;
   /** Jours de sobriété Zen Flex (T57). */
   sobrietyDay?: (day: string) => boolean;
+  /** Cours spot, pour un contrat au prix spot ou indexé. */
+  spotPrice?: (start: Date) => number | undefined;
+  spotFallback?: number;
   exportEnabled: boolean;
   exportPriceEurKwh: number;
   batteryGridCharging: boolean;
@@ -66,6 +69,8 @@ function valued(slots: readonly EnergySlot[], kwh: (s: EnergySlot) => number, o:
     period: { from: "2000-01-01", to: "2000-01-01" },
     tempoColor: o.tempoColor,
     sobrietyDay: o.sobrietyDay,
+    spotPrice: o.spotPrice,
+    spotFallback: o.spotFallback,
   });
   return {
     cents: r.energyCents,

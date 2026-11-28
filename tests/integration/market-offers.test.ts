@@ -106,6 +106,29 @@ describe("prix spot lus seulement s'ils servent (T64)", () => {
     });
     expect(await spotHours(await householdContextFor(noPower.userId))).toBeGreaterThanOrEqual(24);
   });
+
+  it("contrat sur mesure indexé sur le marché (T83) : prix spot lus aussi", async () => {
+    const ctx = await householdWithData("spot-indexed", null);
+    await createContract(ctx, {
+      name: "Indexé",
+      contract: {
+        kind: "custom",
+        subscriptionEurYear: 200,
+        spotIndex: { vat: 0.2 },
+        rules: [
+          {
+            label: "Fixe",
+            days: [1, 2, 3, 4, 5, 6, 7],
+            ranges: [{ from: "00:00", to: "24:00" }],
+            price: 0.1,
+          },
+        ],
+      },
+      subscription: null,
+    });
+    const inputs = await comparisonInputs(await householdContextFor(ctx.userId), now);
+    expect(inputs.status === "ok" ? inputs.spotHours : -1).toBeGreaterThanOrEqual(24);
+  });
 });
 
 describe("offres du marché", () => {

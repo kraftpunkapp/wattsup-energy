@@ -17,6 +17,21 @@ export function spotKwhPrice(f: SpotFormula, spotEurMwh: number, month: number):
   return (Math.min(spotEurMwh / 1000 + network + f.excise, cap) + f.fees) * (1 + f.vat);
 }
 
+/**
+ * Cours moyen (€/MWh) des heures connues d'un jour local, sans détail horaire de la
+ * consommation ; sinon le cours moyen de la période (`known` faux).
+ */
+export function daySpotPrice(date: string, ctx: PricingContext): { spot: number; known: boolean } {
+  const prices: number[] = [];
+  for (let h = 0; h < 24; h++) {
+    const p = ctx.spotPrice?.(zonedInstant(date, h, ctx.timezone));
+    if (p !== undefined) prices.push(p);
+  }
+  return prices.length > 0
+    ? { spot: prices.reduce((a, b) => a + b, 0) / prices.length, known: true }
+    : { spot: ctx.spotFallback ?? 0, known: false };
+}
+
 export function spotPricer(contract: SpotContract, ctx: PricingContext): Pricer {
   let assumed = 0;
   const priceOf = (start: Date): number | undefined => ctx.spotPrice?.(start);
@@ -35,16 +50,8 @@ export function spotPricer(contract: SpotContract, ctx: PricingContext): Pricer 
     },
     // Sans le détail horaire, la consommation du jour est supposée répartie uniformément.
     day: (date) => {
-      const known: number[] = [];
-      for (let h = 0; h < 24; h++) {
-        const p = priceOf(zonedInstant(date, h, ctx.timezone));
-        if (p !== undefined) known.push(p);
-      }
-      const spot =
-        known.length > 0
-          ? known.reduce((a, b) => a + b, 0) / known.length
-          : (ctx.spotFallback ?? 0);
-      if (known.length === 0) assumed += 24;
+      const { spot, known } = daySpotPrice(date, ctx);
+      if (!known) assumed += 24;
       return { shares: share(spot, Number(date.slice(5, 7))), approximated: true };
     },
     assumedHours: () => assumed,

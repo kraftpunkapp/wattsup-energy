@@ -99,7 +99,7 @@ export function compareMarket(
 
   for (const o of offers) {
     const info = describeOffer(o.definition, today);
-    if (spotReason && info.support.status === "compared" && info.support.kind === "spot") {
+    if (spotReason && info.support.status === "compared" && info.support.spot) {
       pending.push({ name: o.name, reason: REASON_LABELS[spotReason] });
       continue;
     }

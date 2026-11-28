@@ -52,6 +52,8 @@ export interface CustomRule {
    * ignorée les autres jours (qui doivent être couverts par les autres règles).
    */
   onlySobrietyDays?: true;
+  /** Règle des seuls jours rouges Tempo (T83) : même priorité que les jours de sobriété. */
+  onlyTempoRed?: true;
 }
 
 /** Contrat sur mesure : la première règle qui couvre une minute s'applique. */
@@ -65,6 +67,13 @@ export interface CustomContract {
    * la veille). Absent ou 0 : minuit.
    */
   dayStartHour?: 0 | 6;
+  /** Un jour férié est facturé comme un dimanche (T83). */
+  holidaysAsSunday?: true;
+  /**
+   * Prix indexé (T83) : le cours spot EPEX France de l'heure, TVA comprise (`vat` 0,2 pour
+   * 20 %), s'ajoute au prix de la règle.
+   */
+  spotIndex?: { vat: number };
 }
 
 /**

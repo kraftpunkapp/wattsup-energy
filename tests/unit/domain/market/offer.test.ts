@@ -115,9 +115,9 @@ describe("offres non comparées", () => {
     });
   });
 
-  it("prix indexé sur le marché ou jours de pointe : format non reconnu", () => {
+  it("jours de pointe ou indice de marché inconnu : format non reconnu", () => {
     const unknown = { status: "pending", reason: "unknown" };
-    expect(support({ marketIndex: { source: "epex-fr", vat: 1.2 } })).toEqual(unknown);
+    expect(support({ marketIndex: { source: "autre", vat: 1.2 } })).toEqual(unknown);
     const season = {
       type: "season",
       peakCalendar: "enercoop-pointe",
@@ -170,6 +170,7 @@ describe("conversion", () => {
       status: "compared",
       kind: "hphc",
       householdOffPeak: true,
+      spot: false,
       chosenDay: false,
     });
     expect(toContract(t, 9, HOUSE_HC)).toEqual({
@@ -480,5 +481,96 @@ describe("plages creuses du foyer différentes l'été (T81)", () => {
       [4, 5, 10],
     ]);
     expect(rules.every((r) => (r.months?.length ?? 0) > 0)).toBe(true);
+  });
+});
+
+// Offres de la source du 2026-11-23 reprises en T83.
+describe("heures par type de jour, jours rouges et prix indexé", () => {
+  const base = { ...get("EDF - Bleu"), priceOverrides: undefined };
+  const all = [{ from: "00:00", to: "24:00" }];
+  const night = [
+    { from: "21:00", to: "24:00" },
+    { from: "00:00", to: "07:00" },
+  ];
+  const custom = (t: SourceTariff) => toContract(t, 9, null)?.contract as CustomContract;
+
+  const nightWeekend: SourceTariff = {
+    ...base,
+    dayTypes: { bleu: { HP: 30, HC: 17 }, weekend: { HP: 17, HC: 17 } },
+    dayRule: {
+      type: "weekly",
+      default: "bleu",
+      days: { weekend: [0, 6] },
+      includePublicHolidays: true,
+    },
+    hcRanges: { byDayType: { bleu: night, weekend: all } },
+  };
+
+  it("nuit & week-end : heures creuses propres à chaque type de jour, fériés compris", () => {
+    const c = custom(nightWeekend);
+    expect(c.holidaysAsSunday).toBe(true);
+    expect(c.rules).toEqual([
+      { label: "Week-end", days: [6, 7], ranges: all, price: 0.17 },
+      { label: "Semaine HC", days: [1, 2, 3, 4, 5], ranges: night, price: 0.17 },
+      { label: "Semaine HP", days: [1, 2, 3, 4, 5], ranges: all, price: 0.3 },
+    ]);
+  });
+
+  const seasons = {
+    hiver: { months: [11, 12, 1, 2, 3] },
+    ete: { months: [4, 5, 6, 7, 8, 9, 10] },
+  };
+
+  it("jours rouges Tempo : règles propres, journée de 6 h à 6 h", () => {
+    const t: SourceTariff = {
+      ...base,
+      dayTypes: {
+        rouge: { HP: 64, HC: 16 },
+        hiver: { HP: 19, HC: 16 },
+        ete: { HP: 16, HC: 13 },
+      },
+      dayRule: {
+        type: "season",
+        seasons,
+        previousDayBefore: 6,
+        calendarOverride: { calendar: "tempo-edf", types: ["rouge"] },
+      },
+      hcRanges: { byDayType: { rouge: night, hiver: night, ete: night } },
+    };
+    const c = custom(t);
+    expect(c.dayStartHour).toBe(6);
+    expect(c.rules.filter((r) => r.onlyTempoRed)).toEqual([
+      {
+        label: "Jours rouges HC",
+        days: [1, 2, 3, 4, 5, 6, 7],
+        ranges: night,
+        price: 0.16,
+        onlyTempoRed: true,
+      },
+      {
+        label: "Jours rouges HP",
+        days: [1, 2, 3, 4, 5, 6, 7],
+        ranges: all,
+        price: 0.64,
+        onlyTempoRed: true,
+      },
+    ]);
+    expect(describeOffer(t, TODAY).support).toMatchObject({ status: "compared", spot: false });
+  });
+
+  it("prix indexé : grille saisonnière plus le cours EPEX", () => {
+    const t: SourceTariff = {
+      ...base,
+      marketIndex: { source: "epex-fr", vat: 1.2 },
+      dayTypes: { hiver: { HP: 15, HC: 10 }, ete: { HP: 8, HC: 7 } },
+      dayRule: { type: "season", seasons },
+      hcRanges: "custom",
+    };
+    expect(custom(t).spotIndex).toEqual({ vat: 0.2 });
+    expect(describeOffer(t, TODAY).support).toMatchObject({
+      status: "compared",
+      spot: true,
+      householdOffPeak: true,
+    });
   });
 });

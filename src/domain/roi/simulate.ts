@@ -107,6 +107,9 @@ export function simulationSavings(
     timezone: string;
     tempoColor?: (day: string) => TempoColor | undefined;
     sobrietyDay?: (day: string) => boolean;
+    /** Cours spot, pour un contrat au prix spot ou indexé. */
+    spotPrice?: (start: Date) => number | undefined;
+    spotFallback?: number;
     exportPriceEurKwh: number | null;
   },
 ): number {
@@ -126,6 +129,8 @@ export function simulationSavings(
         period: { from: "2000-01-01", to: "2000-01-01" },
         tempoColor: o.tempoColor,
         sobrietyDay: o.sobrietyDay,
+        spotPrice: o.spotPrice,
+        spotFallback: o.spotFallback,
       },
     ).energyCents;
   const exported = (list: readonly { gridExport: number }[]) =>

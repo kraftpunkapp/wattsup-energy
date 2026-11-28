@@ -50,6 +50,8 @@ const custom = z.object({
   kind: z.literal("custom"),
   subscriptionEurYear: subscription,
   dayStartHour: z.union([z.literal(0), z.literal(6)]).optional(),
+  holidaysAsSunday: z.literal(true).optional(),
+  spotIndex: z.object({ vat: z.number().min(0).max(0.3) }).optional(),
   rules: z
     .array(
       z.object({
@@ -59,6 +61,7 @@ const custom = z.object({
         price,
         months: z.array(z.number().int()).max(12).optional(),
         onlySobrietyDays: z.literal(true).optional(),
+        onlyTempoRed: z.literal(true).optional(),
       }),
     )
     .superRefine((rules, ctx) => {

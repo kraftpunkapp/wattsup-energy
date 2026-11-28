@@ -247,7 +247,11 @@ export function GridView({ contract, date }: { contract: Contract; date: string 
                 value={fmtPrice(r.price)}
                 unit="€/kWh"
                 sub={
-                  [r.onlySobrietyDays ? "jours de sobriété" : null, monthsLabel(r.months)]
+                  [
+                    r.onlySobrietyDays ? "jours de sobriété" : null,
+                    r.onlyTempoRed ? "jours rouges Tempo" : null,
+                    monthsLabel(r.months),
+                  ]
                     .filter(Boolean)
                     .join(" · ") || undefined
                 }
@@ -257,6 +261,19 @@ export function GridView({ contract, date }: { contract: Contract; date: string 
           </div>
           {contract.dayStartHour === 6 && (
             <p className="text-[11px] text-subtle">Journée de 6 h à 6 h</p>
+          )}
+          {contract.holidaysAsSunday && (
+            <p className="text-[11px] text-subtle">Jours fériés facturés comme un dimanche</p>
+          )}
+          {contract.spotIndex && (
+            <>
+              <p className="text-xs text-muted text-pretty">
+                À ces prix s&apos;ajoute, chaque heure, le prix du marché EPEX France, TVA comprise.
+              </p>
+              <div className="text-[11px] text-subtle">
+                <SpotSourceNote />
+              </div>
+            </>
           )}
         </div>
       );
@@ -290,7 +307,7 @@ export function gridSummary(c: Contract): string {
     case "tempo":
       return `Bleu HP ${fmtPrice(c.prices.bleu.hp)} · Rouge HP ${fmtPrice(c.prices.rouge.hp)} €/kWh · ${sub}`;
     case "custom":
-      return `${c.rules.map((r) => `${r.label} ${fmtPrice(r.price)}`).join(" · ")} · ${sub}`;
+      return `${c.rules.map((r) => `${r.label} ${fmtPrice(r.price)}`).join(" · ")}${c.spotIndex ? " + prix EPEX" : ""} · ${sub}`;
     case "spot":
       return `prix spot + frais ${fmtPrice(c.formula.fees)} €/kWh HT · ${sub}`;
   }

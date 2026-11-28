@@ -277,6 +277,19 @@ function RuleEditor({
         />
         Seulement les jours de sobriété EDF (Zen Flex)
       </label>
+      <label className="flex items-center gap-2 text-[13px]">
+        <input
+          type="checkbox"
+          checked={rule.onlyTempoRed === true}
+          onChange={(e) => {
+            const next = { ...rule, onlyTempoRed: true as const };
+            if (!e.target.checked) delete (next as { onlyTempoRed?: true }).onlyTempoRed;
+            onChange(next);
+          }}
+          className="size-4 accent-accent"
+        />
+        Seulement les jours rouges Tempo
+      </label>
       <MonthsField
         months={rule.months}
         onChange={(months) => {
@@ -526,7 +539,8 @@ export function GridFields({
             <span className="text-xs text-muted">
               Règles appliquées dans l&apos;ordre : la première qui couvre un moment fixe son prix.
               Chaque minute de la semaine doit être couverte, tous les mois de l&apos;année, par les
-              règles des jours normaux ; les jours de sobriété, leurs règles passent en tête.
+              règles des jours normaux ; les jours de sobriété et les jours rouges, leurs règles
+              passent en tête.
             </span>
             <label className="flex items-start gap-2 text-[13px]">
               <input
@@ -547,6 +561,47 @@ export function GridFields({
                 </span>
               </span>
             </label>
+            <label className="flex items-center gap-2 text-[13px]">
+              <input
+                type="checkbox"
+                checked={contract.holidaysAsSunday === true}
+                onChange={(e) => {
+                  const next = { ...contract, holidaysAsSunday: true as const };
+                  if (!e.target.checked)
+                    delete (next as { holidaysAsSunday?: true }).holidaysAsSunday;
+                  onChange(next);
+                }}
+                className="size-4 accent-accent"
+              />
+              Jours fériés facturés comme un dimanche
+            </label>
+            <label className="flex items-start gap-2 text-[13px]">
+              <input
+                type="checkbox"
+                checked={contract.spotIndex !== undefined}
+                onChange={(e) => {
+                  const next = { ...contract, spotIndex: { vat: 0.2 } };
+                  if (!e.target.checked) delete (next as { spotIndex?: { vat: number } }).spotIndex;
+                  onChange(next);
+                }}
+                className="mt-0.5 size-4 accent-accent"
+              />
+              <span className="flex flex-col gap-0.5">
+                Ajouter le prix du marché EPEX à chaque heure
+                <span className="text-[11px] text-subtle text-pretty">
+                  Offre indexée : le cours de l&apos;heure, TVA comprise, s&apos;ajoute au prix de
+                  la règle. Données horaires nécessaires.
+                </span>
+              </span>
+            </label>
+            {contract.spotIndex && (
+              <DecimalField
+                label="TVA sur le prix du marché"
+                value={Math.round(contract.spotIndex.vat * 1000) / 10}
+                unit="%"
+                onChange={(pct) => onChange({ ...contract, spotIndex: { vat: pct / 100 } })}
+              />
+            )}
             {contract.rules.map((rule, i) => (
               <RuleEditor
                 key={i}

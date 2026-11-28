@@ -1,6 +1,6 @@
-import { and, eq, gte, lt, lte } from "drizzle-orm";
+import { and, eq, gte, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { contract, sobrietyDay, sobrietyOverride, spotPrice } from "@/db/schema";
+import { contract, contractPeriod, sobrietyDay, sobrietyOverride, spotPrice } from "@/db/schema";
 import type { PricingContext, TempoColor } from "@/domain/tariff/types";
 import { addDays, zonedInstant } from "@/lib/time";
 import { tempoColorsFor } from "./tempo/sync";
@@ -67,11 +67,21 @@ async function spotPricesFor(from: string, to: string, timezone: string) {
   return new Map(rows.map((r) => [r.start.getTime(), r.eurMwh]));
 }
 
-const hasSpotContract = async (householdId: string) =>
-  (await db.$count(
-    contract,
-    and(eq(contract.householdId, householdId), eq(contract.kind, "spot")),
-  )) > 0;
+/** Le foyer a-t-il un contrat dont une grille suit le marché spot (spot ou indexé) ? */
+const hasSpotContract = async (householdId: string) => {
+  const rows = await db
+    .select({ id: contract.id })
+    .from(contract)
+    .leftJoin(contractPeriod, eq(contractPeriod.contractId, contract.id))
+    .where(
+      and(
+        eq(contract.householdId, householdId),
+        or(eq(contract.kind, "spot"), sql`${contractPeriod.config} -> 'spotIndex' is not null`),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+};
 
 /**
  * Couleurs Tempo, jours de sobriété et prix spot du foyer sur [from, to], prêts pour le

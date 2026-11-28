@@ -37,7 +37,14 @@ export default async function ContractsPage({
 
   // Calendrier Tempo de la saison en cours, jusqu'au lendemain (couleur publiée vers 11 h).
   const today = localParts(new Date(), ctx.timezone).date;
-  const hasTempo = contracts.some((c) => c.kind === "tempo");
+  // Jours rouges d'un contrat sur mesure (T83) : le calendrier sert aussi à les corriger.
+  const hasTempo = contracts.some(
+    (c) =>
+      c.kind === "tempo" ||
+      c.periods.some(
+        (p) => p.contract.kind === "custom" && p.contract.rules.some((r) => r.onlyTempoRed),
+      ),
+  );
   // Zen Flex (T57) : un contrat dont une grille a des règles propres aux jours de sobriété.
   const hasSobriety = contracts.some((c) =>
     c.periods.some(

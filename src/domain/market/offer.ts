@@ -47,6 +47,16 @@ const spotFormulaSchema = z.object({
   tva: z.number().min(1).max(1.3),
 });
 
+const marketIndexSchema = z.object({
+  source: z.literal("epex-fr"),
+  vat: z.number().min(1).max(1.3),
+});
+
+const redOverrideSchema = z.object({
+  calendar: z.literal("tempo-edf"),
+  types: z.tuple([z.literal("rouge")]),
+});
+
 const tariffSchema = z.looseObject({
   name: z.string().trim().min(3).max(80),
   offer_type: z.string().max(20),
@@ -101,6 +111,8 @@ export type OfferSupport =
       status: "compared";
       kind: Contract["kind"];
       householdOffPeak: boolean;
+      /** Prix suivant le marché spot (spot ou grille indexée) : envoi horaire nécessaire. */
+      spot: boolean;
       /** L'abonné choisit un jour de semaine au prix du week-end (Zen Week-End Plus). */
       chosenDay: boolean;
     }
@@ -161,6 +173,9 @@ export function describeOffer(t: SourceTariff, today: string): OfferInfo {
           status: "compared",
           kind: built.contract.kind,
           householdOffPeak: built.householdOffPeak,
+          spot:
+            built.contract.kind === "spot" ||
+            (built.contract.kind === "custom" && built.contract.spotIndex !== undefined),
           chosenDay,
         }
       : built.reason === "closed"
@@ -288,8 +303,9 @@ function build(
 ): Built {
   const rule = t.dayRule;
   if (!isObject(rule) || typeof rule.type !== "string") return { reason: "unknown" };
-  // Part indexée sur le marché ajoutée au prix (Frank Dynamique) : le prix fixe seul serait faux.
-  if (t.marketIndex !== undefined) return { reason: "unknown" };
+  // Cours du marché ajouté à la grille (Frank Dynamique) : seul l'EPEX France est connu.
+  const index = t.marketIndex === undefined ? null : marketIndexSchema.safeParse(t.marketIndex);
+  if (index && (!index.success || rule.type !== "season")) return { reason: "unknown" };
   if (rule.type === "spot") {
     // Prix spot (Sobry, T58) : composantes en centimes HT de la source, TVA en multiplicateur.
     const f = t.spotFormula;
@@ -330,6 +346,14 @@ function build(
     }
     const r = rangesSchema.safeParse(t.hcRanges);
     return r.success ? { hcRanges: r.data } : null;
+  };
+
+  /** Plages creuses d'un type de jour (`hcRanges.byDayType`), à défaut celles de l'offre. */
+  const rangesOf = (type: string) => () => {
+    const hc = t.hcRanges;
+    if (!isObject(hc) || !isObject(hc.byDayType)) return offPeak();
+    const fixed = byDayTypeRanges(hc.byDayType[type]);
+    return fixed && { hcRanges: fixed };
   };
 
   const subscriptionEurYear = Math.round((t.subscriptions[String(kva)] as number) * 1200) / 100;
@@ -399,22 +423,35 @@ function build(
     const label = choosing
       ? `${TYPE_LABELS[type] ?? type} et ${DAY_NAMES[(chosenDay as number) - 1]}`
       : (TYPE_LABELS[type] ?? type);
-    const a = withOffPeak(specialSpec, special, offPeak, {
+    // Fériés au tarif du week-end : seulement si le dimanche en fait partie.
+    const holidays = rule.includePublicHolidays === true;
+    if (holidays && !special.includes(7)) return { reason: "unknown" };
+    const a = withOffPeak(specialSpec, special, rangesOf(type), {
       hp: `${label} HP`,
       hc: `${label} HC`,
       single: label,
     });
-    const b = withOffPeak(defaultSpec, others, offPeak, {
+    const b = withOffPeak(defaultSpec, others, rangesOf(rule.default as string), {
       hp: "Semaine HP",
       hc: "Semaine HC",
       single: "Semaine",
     });
     if (!a || !b) return { reason: "unknown" };
-    contract = { kind: "custom", subscriptionEurYear, rules: [...a, ...b] };
+    contract = {
+      kind: "custom",
+      subscriptionEurYear,
+      rules: [...a, ...b],
+      ...(holidays && { holidaysAsSunday: true as const }),
+    };
   } else if (rule.type === "season") {
     const built = seasonRules(rule);
     if ("reason" in built) return built;
-    contract = { kind: "custom", subscriptionEurYear, ...built };
+    contract = {
+      kind: "custom",
+      subscriptionEurYear,
+      ...built,
+      ...(index?.success && { spotIndex: { vat: Math.round((index.data.vat - 1) * 1e4) / 1e4 } }),
+    };
   } else if (rule.type === "calendar") {
     if (rule.calendar === "ejp-edf") return { reason: "closed" };
     if (rule.calendar === "zenflex-sobriete") {
@@ -515,9 +552,12 @@ function build(
    */
   function seasonRules(
     r: Record<string, unknown>,
-  ): Pick<CustomContract, "rules" | "dayStartHour"> | { reason: "unknown" } {
-    // Saison et jours d'un calendrier (OctoTempo) : aucune offre de la source ne l'utilise.
-    if (r.calendarOverride !== undefined) return { reason: "unknown" };
+  ): Pick<CustomContract, "rules" | "dayStartHour" | "holidaysAsSunday"> | { reason: "unknown" } {
+    // Jours d'un calendrier au prix propre : seuls les jours rouges Tempo sont connus.
+    const override = r.calendarOverride;
+    if (override !== undefined && !redOverrideSchema.safeParse(override).success) {
+      return { reason: "unknown" };
+    }
     // Jours de pointe d'un calendrier (Enercoop), que le moteur ne connaît pas.
     if (r.peakCalendar !== undefined) return { reason: "unknown" };
     if (!isObject(r.seasons)) return { reason: "unknown" };
@@ -527,13 +567,6 @@ function build(
     if (subTypes !== undefined && !isObject(subTypes)) return { reason: "unknown" };
     const weekend = r.weekendDays === undefined ? null : dayList(r.weekendDays);
     if (r.weekendDays !== undefined && !weekend) return { reason: "unknown" };
-    const hc = t.hcRanges;
-    const rangesOf = (type: string) => () => {
-      if (!isObject(hc) || !isObject(hc.byDayType)) return offPeak();
-      const fixed = byDayTypeRanges(hc.byDayType[type]);
-      return fixed && { hcRanges: fixed };
-    };
-
     const rules: CustomRule[] = [];
     const push = (more: CustomRule[] | null) => {
       if (!more) return false;
@@ -609,7 +642,26 @@ function build(
       );
       if (!ok) return { reason: "unknown" };
     }
-    return { rules, ...(shift === 6 ? { dayStartHour: 6 as const } : {}) };
+    const holidays = r.includePublicHolidays === true;
+    if (holidays && !weekend?.includes(7)) return { reason: "unknown" };
+
+    if (override !== undefined) {
+      const red = spec("rouge");
+      const specific =
+        red &&
+        withOffPeak(red, WEEK, rangesOf("rouge"), {
+          hp: "Jours rouges HP",
+          hc: "Jours rouges HC",
+          single: "Jours rouges",
+        });
+      if (!specific) return { reason: "unknown" };
+      rules.unshift(...specific.map((x) => ({ ...x, onlyTempoRed: true as const })));
+    }
+    return {
+      rules,
+      ...(shift === 6 ? { dayStartHour: 6 as const } : {}),
+      ...(holidays && { holidaysAsSunday: true as const }),
+    };
   }
 }
 

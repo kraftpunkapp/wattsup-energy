@@ -1,6 +1,8 @@
 import { addDays, weekdayOf } from "@/lib/time";
 import { toSegments } from "./base-hphc";
+import { isFrenchHoliday } from "./holidays";
 import type { Pricer, Share } from "./pricer";
+import { daySpotPrice } from "./spot";
 import type { CustomContract, CustomRule, PricingContext } from "./types";
 
 // Contrats sur mesure (SPEC §7.1) : règles ordonnées { jours, plages, prix, mois }, la
@@ -34,19 +36,28 @@ const hm = (min: number) =>
 const appliesIn = (rule: CustomRule, month: number) =>
   rule.months === undefined || rule.months.includes(month);
 
+/** Jours à règles propres : sobriété EDF Zen Flex (T57), rouge Tempo (T83). */
+interface DayFlags {
+  sobriety: boolean;
+  red: boolean;
+}
+const NORMAL: DayFlags = { sobriety: false, red: false };
+
+const isSpecial = (r: CustomRule) => Boolean(r.onlySobrietyDays || r.onlyTempoRed);
+
 /**
  * Table minute de la semaine → indice de règle, pour un mois (0 : règles sans mois) et un
- * type de jour (sobriété ou non). Les règles des jours de sobriété ne comptent que ces
- * jours-là, et y priment sur les autres.
+ * type de jour. Les règles propres à un type de jour ne comptent que ces jours-là, et y
+ * priment sur les autres.
  */
-function buildTable(rules: readonly CustomRule[], month: number, sobriety = false): Int16Array {
+function buildTable(rules: readonly CustomRule[], month: number, flags = NORMAL): Int16Array {
   const table = new Int16Array(WEEK_MIN).fill(-1);
   const order = rules
     .map((rule, index) => ({ rule, index }))
-    .filter(({ rule }) => sobriety || !rule.onlySobrietyDays)
-    .sort(
-      (a, b) => Number(Boolean(b.rule.onlySobrietyDays)) - Number(Boolean(a.rule.onlySobrietyDays)),
-    );
+    .filter(
+      ({ rule }) => (flags.sobriety || !rule.onlySobrietyDays) && (flags.red || !rule.onlyTempoRed),
+    )
+    .sort((a, b) => Number(isSpecial(b.rule)) - Number(isSpecial(a.rule)));
   order.forEach(({ rule, index }) => {
     if (month !== 0 && !appliesIn(rule, month)) return;
     for (const [from, to] of toSegments(rule.ranges)) {
@@ -113,16 +124,24 @@ export function customPricer(contract: CustomContract, ctx: PricingContext): Pri
   if (errors.length > 0) throw new Error(`contrat invalide : ${errors.join(" ; ")}`);
   const monthly = usesMonths(contract.rules);
   const sobrietyRules = contract.rules.some((r) => r.onlySobrietyDays);
-  const isSobriety = (date: string) => sobrietyRules && (ctx.sobrietyDay?.(date) ?? false);
-  const dayStart = contract.dayStartHour ?? 0;
-  const tables = new Map<number, Int16Array>();
-  const tableFor = (month: number, sobriety: boolean) => {
-    const key = (monthly ? month : 0) * 2 + Number(sobriety);
-    let table = tables.get(key);
-    if (!table)
-      tables.set(key, (table = buildTable(contract.rules, monthly ? month : 0, sobriety)));
-    return table;
+  const redRules = contract.rules.some((r) => r.onlyTempoRed);
+  const assumedDates = new Set<string>();
+  const flagsFor = (date: string): DayFlags => {
+    const color = redRules ? ctx.tempoColor?.(date) : undefined;
+    if (redRules && color === undefined) assumedDates.add(date);
+    return {
+      sobriety: sobrietyRules && (ctx.sobrietyDay?.(date) ?? false),
+      red: color === "rouge",
+    };
   };
+  const dayStart = contract.dayStartHour ?? 0;
+  /** Jour de semaine facturé : un férié vaut un dimanche si le contrat le prévoit. */
+  const billedWeekday = (date: string, weekday: number) =>
+    contract.holidaysAsSunday && isFrenchHoliday(date) ? 7 : weekday;
+
+  const tables = new Map<number, Int16Array>();
+  const kindOf = (month: number, f: DayFlags) =>
+    ((monthly ? month : 0) * 2 + Number(f.sobriety)) * 2 + Number(f.red);
 
   // Une année horaire ne compte que 168 heures de semaine distinctes par mois : parts
   // mémorisées.
@@ -131,12 +150,13 @@ export function customPricer(contract: CustomContract, ctx: PricingContext): Pri
   /** Parts par règle sur [start, start + length) minutes de la semaine, pour un jour donné. */
   const shares = (date: string, start: number, length: number): Share[] => {
     const month = Number(date.slice(5, 7));
-    const sobriety = isSobriety(date);
-    const memoKey =
-      (((monthly ? month : 0) * 2 + Number(sobriety)) * WEEK_MIN + start) * 2048 + length;
+    const flags = flagsFor(date);
+    const kind = kindOf(month, flags);
+    const memoKey = (kind * WEEK_MIN + start) * 2048 + length;
     const known = memo.get(memoKey);
     if (known) return known;
-    const table = tableFor(month, sobriety);
+    let table = tables.get(kind);
+    if (!table) tables.set(kind, (table = buildTable(contract.rules, monthly ? month : 0, flags)));
     const counts = new Map<number, number>();
     for (let i = 0; i < length; i++) {
       const rule = table[(start + i) % WEEK_MIN] as number;
@@ -150,19 +170,39 @@ export function customPricer(contract: CustomContract, ctx: PricingContext): Pri
     return result;
   };
 
+  // Prix indexé : le cours de l'heure, TVA comprise, s'ajoute au prix de la règle.
+  const index = contract.spotIndex;
+  let assumedHours = 0;
+  const withSpot = (list: Share[], spot: number): Share[] =>
+    index ? list.map((s) => ({ ...s, price: s.price + (spot / 1000) * (1 + index.vat) })) : list;
+
   return {
-    hour: (local) => {
+    hour: (local, start) => {
       // Avant l'heure de début de journée : jour et mois de la veille, à l'heure réelle.
       const before = local.hour < dayStart;
       const date = before ? addDays(local.date, -1) : local.date;
-      const weekday = before ? (local.weekday === 1 ? 7 : local.weekday - 1) : local.weekday;
-      return shares(date, (weekday - 1) * DAY_MIN + local.hour * 60 + local.minute, 60);
+      const calendar = before ? (local.weekday === 1 ? 7 : local.weekday - 1) : local.weekday;
+      const weekday = billedWeekday(date, calendar);
+      const result = shares(date, (weekday - 1) * DAY_MIN + local.hour * 60 + local.minute, 60);
+      if (!index) return result;
+      let spot = ctx.spotPrice?.(start);
+      if (spot === undefined) {
+        assumedHours += 1;
+        spot = ctx.spotFallback ?? 0;
+      }
+      return withSpot(result, spot);
     },
     // Un total journalier (même ventilé HP/HC par HA) ne dit pas à quelle règle il
     // revient : réparti au prorata des minutes, exact seulement si une règle couvre tout.
     day: (date) => {
-      const result = shares(date, (weekdayOf(date) - 1) * DAY_MIN, DAY_MIN);
-      return { shares: result, approximated: result.length > 1 };
+      const weekday = billedWeekday(date, weekdayOf(date));
+      const result = shares(date, (weekday - 1) * DAY_MIN, DAY_MIN);
+      if (!index) return { shares: result, approximated: result.length > 1 };
+      const { spot, known } = daySpotPrice(date, ctx);
+      if (!known) assumedHours += 24;
+      return { shares: withSpot(result, spot), approximated: true };
     },
+    assumedDays: () => assumedDates.size,
+    assumedHours: () => assumedHours,
   };
 }

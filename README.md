@@ -105,6 +105,16 @@ WattsUp vous rend service ? Vous pouvez soutenir son développement :
 
 ## Notes de version
 
+### 1.14.0 — 28 novembre 2026
+
+- **Catalogue complet des offres du marché** : la source est passée à 141 offres de 26
+  fournisseurs. Les offres fermées ou réservées à certains clients ne sont pas classées.
+- **Quatre offres de plus comparées** : Enercoop nuit & week-end, OctoSaisons et Frank
+  Dynamique.
+- Les contrats « sur mesure » acceptent des prix pour les jours rouges Tempo, les jours fériés
+  au tarif du dimanche et le prix du marché EPEX ajouté à chaque heure.
+- La carte des offres de la page Contrats montre les moins chères.
+
 ### 1.13.0 — 27 novembre 2026
 
 - **Heures creuses d'été et d'hiver** : un contrat en heures creuses accepte des plages
