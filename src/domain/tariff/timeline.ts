@@ -166,7 +166,7 @@ export function priceTimeline(
   segments: readonly Segment[],
   ctx: Pick<
     PricingContext,
-    "timezone" | "tempoColor" | "sobrietyDay" | "spotPrice" | "spotFallback"
+    "timezone" | "tempoColor" | "sobrietyDay" | "eclairDay" | "spotPrice" | "spotFallback"
   >,
 ): TimelineResult {
   const dayOf = (i: PriceableInterval) =>
@@ -189,6 +189,7 @@ export function priceTimeline(
     approximatedKwh: 0,
     assumedTempoDays: 0,
     assumedSpotHours: 0,
+    assumedEclairDays: 0,
     unknownContractDays: 0,
     unpricedKwh: 0,
   };
@@ -206,6 +207,7 @@ export function priceTimeline(
       period: { from: segment.from, to: segment.to },
       tempoColor: ctx.tempoColor,
       sobrietyDay: ctx.sobrietyDay,
+      eclairDay: ctx.eclairDay,
       spotPrice: ctx.spotPrice,
       spotFallback: ctx.spotFallback,
     });
@@ -215,6 +217,7 @@ export function priceTimeline(
     result.kwh += r.kwh;
     result.approximatedKwh += r.approximatedKwh;
     result.assumedTempoDays += r.assumedTempoDays;
+    result.assumedEclairDays += r.assumedEclairDays;
     result.assumedSpotHours += r.assumedSpotHours;
     for (const [month, m] of Object.entries(r.byMonth)) {
       const acc: MonthBreakdown = result.byMonth[month] ?? {

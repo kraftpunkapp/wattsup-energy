@@ -141,6 +141,7 @@ export function priceIntervals(
     approximatedKwh,
     assumedTempoDays: pricer.assumedDays?.() ?? 0,
     assumedSpotHours: pricer.assumedHours?.() ?? 0,
+    assumedEclairDays: pricer.assumedEclairDays?.() ?? 0,
   };
 }
 

@@ -1,6 +1,6 @@
-import { asc, count, desc, max } from "drizzle-orm";
+import { asc, count, desc, max, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { marketImport, marketOffer, marketSync, sobrietyDay } from "@/db/schema";
+import { calendarDay, marketImport, marketOffer, marketSync, sobrietyDay } from "@/db/schema";
 import { describeOffer, type OfferInfo } from "@/domain/market/offer";
 import { localParts } from "@/lib/time";
 import { requireAdmin } from "../admin";
@@ -18,11 +18,17 @@ export interface CatalogOffer extends OfferInfo {
 
 export async function getMarketCatalog(ctx: HouseholdContext) {
   requireAdmin(ctx);
-  const [[state], rows, imports, [sobriety]] = await Promise.all([
+  const [[state], rows, imports, [sobriety], [eclair]] = await Promise.all([
     db.select().from(marketSync),
     db.select().from(marketOffer).orderBy(asc(marketOffer.name)),
     db.select().from(marketImport).orderBy(desc(marketImport.at)),
     db.select({ days: count(), last: max(sobrietyDay.date) }).from(sobrietyDay),
+    db
+      .select({
+        days: sql<number>`count(*) filter (where ${calendarDay.special})`.mapWith(Number),
+        last: max(calendarDay.date),
+      })
+      .from(calendarDay),
   ]);
   const today = localParts(new Date(), "Europe/Paris").date;
   const offers: CatalogOffer[] = rows.map((r) => ({
@@ -38,5 +44,7 @@ export async function getMarketCatalog(ctx: HouseholdContext) {
     imports,
     /** Calendrier Zen Flex importé : nombre de jours de sobriété et le plus récent. */
     sobriety: { days: sobriety?.days ?? 0, last: sobriety?.last ?? null },
+    /** Calendrier Éclair : nombre de jours Éclair et dernier jour connu. */
+    eclair: { days: eclair?.days ?? 0, last: eclair?.last ?? null },
   };
 }

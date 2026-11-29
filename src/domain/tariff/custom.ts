@@ -36,14 +36,16 @@ const hm = (min: number) =>
 const appliesIn = (rule: CustomRule, month: number) =>
   rule.months === undefined || rule.months.includes(month);
 
-/** Jours à règles propres : sobriété EDF Zen Flex (T57), rouge Tempo (T83). */
+/** Jours à règles propres : sobriété EDF Zen Flex (T57), rouge Tempo (T83), Éclair (T84). */
 interface DayFlags {
   sobriety: boolean;
   red: boolean;
+  eclair: boolean;
 }
-const NORMAL: DayFlags = { sobriety: false, red: false };
+const NORMAL: DayFlags = { sobriety: false, red: false, eclair: false };
 
-const isSpecial = (r: CustomRule) => Boolean(r.onlySobrietyDays || r.onlyTempoRed);
+const isSpecial = (r: CustomRule) =>
+  Boolean(r.onlySobrietyDays || r.onlyTempoRed || r.onlyEclairDays);
 
 /**
  * Table minute de la semaine → indice de règle, pour un mois (0 : règles sans mois) et un
@@ -55,7 +57,10 @@ function buildTable(rules: readonly CustomRule[], month: number, flags = NORMAL)
   const order = rules
     .map((rule, index) => ({ rule, index }))
     .filter(
-      ({ rule }) => (flags.sobriety || !rule.onlySobrietyDays) && (flags.red || !rule.onlyTempoRed),
+      ({ rule }) =>
+        (flags.sobriety || !rule.onlySobrietyDays) &&
+        (flags.red || !rule.onlyTempoRed) &&
+        (flags.eclair || !rule.onlyEclairDays),
     )
     .sort((a, b) => Number(isSpecial(b.rule)) - Number(isSpecial(a.rule)));
   order.forEach(({ rule, index }) => {
@@ -125,11 +130,16 @@ export function customPricer(contract: CustomContract, ctx: PricingContext): Pri
   const monthly = usesMonths(contract.rules);
   const sobrietyRules = contract.rules.some((r) => r.onlySobrietyDays);
   const redRules = contract.rules.some((r) => r.onlyTempoRed);
+  const eclairRules = contract.rules.some((r) => r.onlyEclairDays);
   const assumedDates = new Set<string>();
+  const assumedEclair = new Set<string>();
   const flagsFor = (date: string): DayFlags => {
     const color = redRules ? ctx.tempoColor?.(date) : undefined;
     if (redRules && color === undefined) assumedDates.add(date);
+    const eclair = eclairRules ? ctx.eclairDay?.(date) : undefined;
+    if (eclairRules && eclair === undefined) assumedEclair.add(date);
     return {
+      eclair: eclair === true,
       sobriety: sobrietyRules && (ctx.sobrietyDay?.(date) ?? false),
       red: color === "rouge",
     };
@@ -141,7 +151,7 @@ export function customPricer(contract: CustomContract, ctx: PricingContext): Pri
 
   const tables = new Map<number, Int16Array>();
   const kindOf = (month: number, f: DayFlags) =>
-    ((monthly ? month : 0) * 2 + Number(f.sobriety)) * 2 + Number(f.red);
+    (((monthly ? month : 0) * 2 + Number(f.sobriety)) * 2 + Number(f.red)) * 2 + Number(f.eclair);
 
   // Une année horaire ne compte que 168 heures de semaine distinctes par mois : parts
   // mémorisées.
@@ -203,6 +213,7 @@ export function customPricer(contract: CustomContract, ctx: PricingContext): Pri
       return { shares: withSpot(result, spot), approximated: true };
     },
     assumedDays: () => assumedDates.size,
+    assumedEclairDays: () => assumedEclair.size,
     assumedHours: () => assumedHours,
   };
 }

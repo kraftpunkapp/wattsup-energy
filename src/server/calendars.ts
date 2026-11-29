@@ -1,6 +1,13 @@
 import { and, eq, gte, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { contract, contractPeriod, sobrietyDay, sobrietyOverride, spotPrice } from "@/db/schema";
+import {
+  calendarDay,
+  contract,
+  contractPeriod,
+  sobrietyDay,
+  sobrietyOverride,
+  spotPrice,
+} from "@/db/schema";
 import type { PricingContext, TempoColor } from "@/domain/tariff/types";
 import { addDays, zonedInstant } from "@/lib/time";
 import { tempoColorsFor } from "./tempo/sync";
@@ -47,10 +54,30 @@ function sobrietyOverrides(householdId: string, from: string, to: string) {
 export interface PricingDays {
   colors: Map<string, TempoColor>;
   sobriety: Set<string>;
+  /** Jours connus du calendrier Éclair (true : jour Éclair). */
+  eclair: Map<string, boolean>;
   /** Prix spot chargés (heures de la période) ; vide si le foyer n'en a pas besoin. */
   spotHours: number;
   /** À fusionner dans un contexte de calcul (`PricingContext`). */
-  calendars: Pick<PricingContext, "tempoColor" | "sobrietyDay" | "spotPrice" | "spotFallback">;
+  calendars: Pick<
+    PricingContext,
+    "tempoColor" | "sobrietyDay" | "eclairDay" | "spotPrice" | "spotFallback"
+  >;
+}
+
+/** Jours connus du calendrier Éclair sur [from, to]. */
+async function eclairDaysFor(from: string, to: string) {
+  const rows = await db
+    .select({ date: calendarDay.date, special: calendarDay.special })
+    .from(calendarDay)
+    .where(
+      and(
+        eq(calendarDay.calendar, "total-eclair"),
+        gte(calendarDay.date, from),
+        lte(calendarDay.date, to),
+      ),
+    );
+  return new Map(rows.map((r) => [r.date, r.special]));
 }
 
 /** Prix spot des jours locaux [from, to] (€/MWh par heure UTC, clé : instant en ms). */
@@ -95,9 +122,10 @@ export async function pricingDays(
   options: { spot?: boolean; timezone?: string } = {},
 ): Promise<PricingDays> {
   const timezone = options.timezone ?? "Europe/Paris";
-  const [colors, sobriety, spot] = await Promise.all([
+  const [colors, sobriety, eclair, spot] = await Promise.all([
     tempoColorsFor(householdId, from, to),
     sobrietyDaysFor(householdId, from, to),
+    eclairDaysFor(from, to),
     (options.spot ?? (await hasSpotContract(householdId)))
       ? spotPricesFor(from, to, timezone)
       : new Map<number, number>(),
@@ -106,10 +134,12 @@ export async function pricingDays(
   return {
     colors,
     sobriety,
+    eclair,
     spotHours: spot.size,
     calendars: {
       tempoColor: (d) => colors.get(d),
       sobrietyDay: (d) => sobriety.has(d),
+      eclairDay: (d) => eclair.get(d),
       spotPrice: (start) => spot.get(start.getTime()),
       spotFallback:
         values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : undefined,

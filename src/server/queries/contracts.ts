@@ -58,6 +58,7 @@ export type ComparisonInputs =
       intervals: PriceableInterval[];
       colors: Map<string, TempoColor>;
       sobriety: Set<string>;
+      eclair: Map<string, boolean>;
       /** Heures de prix spot connues sur la période (T58). */
       spotHours: number;
       pricing: PricingContext;
@@ -109,7 +110,7 @@ async function loadInputs(ctx: HouseholdContext, now: Date): Promise<ComparisonI
   // les offres spot du marché, comparées seulement en envoi horaire avec la puissance connue.
   const marketSpot =
     ctx.granularity === "hourly" && parseMeterPower(ctx.settings.meterPowerKva) !== null;
-  const { colors, sobriety, spotHours, calendars } = await pricingDays(
+  const { colors, sobriety, eclair, spotHours, calendars } = await pricingDays(
     ctx.householdId,
     addDays(from, -1),
     today,
@@ -125,6 +126,7 @@ async function loadInputs(ctx: HouseholdContext, now: Date): Promise<ComparisonI
     intervals,
     colors,
     sobriety,
+    eclair,
     spotHours,
     pricing: { timezone: tz, period: { from, to: today }, ...calendars },
     contracts,

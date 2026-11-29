@@ -54,6 +54,8 @@ export interface CustomRule {
   onlySobrietyDays?: true;
   /** Règle des seuls jours rouges Tempo (T83) : même priorité que les jours de sobriété. */
   onlyTempoRed?: true;
+  /** Règle des seuls jours Éclair TotalEnergies (T84). */
+  onlyEclairDays?: true;
 }
 
 /** Contrat sur mesure : la première règle qui couvre une minute s'applique. */
@@ -114,6 +116,8 @@ export interface PricingContext {
   tempoColor?: (day: string) => TempoColor | undefined;
   /** Jour de sobriété EDF Zen Flex (AAAA-MM-JJ) ; absent : aucun (T57). */
   sobrietyDay?: (day: string) => boolean;
+  /** Jour Éclair TotalEnergies (T84) ; undefined : jour absent du calendrier. */
+  eclairDay?: (day: string) => boolean | undefined;
   /** Prix spot EPEX France de l'heure qui commence à `start`, en €/MWh (T58). */
   spotPrice?: (start: Date) => number | undefined;
   /** Prix spot moyen de la période (€/MWh), pour une heure sans prix connu. */
@@ -152,6 +156,8 @@ export interface PricedResult {
   approximatedKwh: number;
   /** Jours Tempo de couleur inconnue, facturés en bleu. */
   assumedTempoDays: number;
+  /** Jours absents du calendrier Éclair, supposés normaux (T84). */
+  assumedEclairDays: number;
   /** Heures sans prix spot connu, facturées au prix spot moyen de la période (T58). */
   assumedSpotHours: number;
 }

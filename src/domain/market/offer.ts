@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { addDays } from "@/lib/time";
 import { toSegments } from "../tariff/base-hphc";
 import { parseContractInput } from "../tariff/schema";
 import { SUMMER_MONTHS, WINTER_MONTHS } from "../tariff/seasons";
@@ -476,6 +477,29 @@ function build(
         subscriptionEurYear,
         rules: [...a.map((r) => ({ ...r, onlySobrietyDays: true as const })), ...b],
       };
+    } else if (rule.calendar === "total-eclair") {
+      // Jours Éclair (T84) : des fenêtres chères ces jours-là, la grille normale sinon.
+      const subTypes = isObject(rule.hourSubTypes) ? rule.hourSubTypes.eclair : null;
+      const eclair = spec("eclair");
+      const normal = spec(rule.default);
+      if (!Array.isArray(subTypes) || !eclair || !normal) return { reason: "unknown" };
+      const windows = windowRules(subTypes, "Jours Éclair, heures de pointe");
+      const a = withOffPeak(eclair, WEEK, offPeak, {
+        hp: "Jours Éclair HP",
+        hc: "Jours Éclair HC",
+        single: "Jours Éclair",
+      });
+      const b = withOffPeak(normal, WEEK, offPeak, {
+        hp: "Heures pleines",
+        hc: "Heures creuses",
+        single: "Autres jours",
+      });
+      if (!windows || !a || !b) return { reason: "unknown" };
+      contract = {
+        kind: "custom",
+        subscriptionEurYear,
+        rules: [...[...windows, ...a].map((r) => ({ ...r, onlyEclairDays: true as const })), ...b],
+      };
     } else {
       if (rule.calendar !== "tempo-edf" || rule.default !== "bleu") return { reason: "unknown" };
       const ranges = rangesSchema.safeParse(t.hcRanges);
@@ -498,6 +522,32 @@ function build(
   const checked = parseContractInput({ name: t.name.slice(0, 60), contract });
   if (!checked.success) return { reason: "unknown" };
   return { contract: checked.data.contract, householdOffPeak, assumedOffPeak };
+
+  /** Fenêtres horaires d'un type de jour, une règle par prix, toute la semaine. */
+  function windowRules(windows: unknown[], label: string): CustomRule[] | null {
+    const byType = new Map<string, TimeRange[]>();
+    for (const w of windows) {
+      if (!isObject(w) || typeof w.dayType !== "string") return null;
+      const { fromHour, toHour } = w;
+      if (typeof fromHour !== "number" || typeof toHour !== "number") return null;
+      const list = byType.get(w.dayType) ?? [];
+      list.push({ from: hour(fromHour), to: hour(toHour) });
+      byType.set(w.dayType, list);
+    }
+    const rules: CustomRule[] = [];
+    for (const [type, ranges] of byType) {
+      const s = spec(type);
+      if (!s || !("price" in s || s.HP === s.HC)) return null;
+      const price = "price" in s ? s.price : s.HP;
+      rules.push({
+        label: rules.length ? `${label} ${rules.length + 1}` : label,
+        days: WEEK,
+        ranges,
+        price: eur(price),
+      });
+    }
+    return rules;
+  }
 
   /**
    * Règles d'un type de jour sur `days` (et `months`) : prix unique, ou heures creuses puis
@@ -744,4 +794,48 @@ export function parseSobrietyCalendar(src: string): string[] {
     out.add(d.replaceAll("/", "-"));
   }
   return [...out].sort();
+}
+
+/** Calendrier des jours Éclair TotalEnergies dans le dépôt de la source (T84). */
+export const ECLAIR_CALENDAR_PATH = "scripts/tarifs-lib/calendars/total-eclair.js";
+
+const SOURCE_DATE = /^\d{4}\/\d{2}\/\d{2}$/;
+const MAX_COVERED_DAYS = 4000;
+
+/**
+ * Jours connus du calendrier Éclair, croissants : les jours Éclair (`days`) et les jours
+ * normaux des périodes couvertes (`coverage`). Un jour absent n'a pas de statut connu.
+ */
+export function parseEclairCalendar(src: string): { date: string; special: boolean }[] {
+  const call = findCallArguments(src, "defineCalendar").find(
+    (c) => c.ok && c.args[0] === "total-eclair",
+  );
+  if (!call?.ok) throw new Error("calendrier Éclair introuvable");
+  const body = call.args[1];
+  const entry = isObject(body) && isObject(body.eclair) ? body.eclair : null;
+  if (!entry || !Array.isArray(entry.days)) {
+    throw new Error("calendrier Éclair : liste de jours attendue");
+  }
+  const date = (d: unknown): string => {
+    const iso = typeof d === "string" && SOURCE_DATE.test(d) ? d.replaceAll("/", "-") : "";
+    if (!iso || Number.isNaN(Date.parse(iso))) {
+      throw new Error(`calendrier Éclair : date invalide ${String(d)}`);
+    }
+    return iso;
+  };
+  const days = new Map<string, boolean>();
+  for (const period of Array.isArray(entry.coverage) ? entry.coverage : []) {
+    if (!Array.isArray(period) || period.length !== 2) {
+      throw new Error("calendrier Éclair : période invalide");
+    }
+    const [from, to] = [date(period[0]), date(period[1])];
+    if ((Date.parse(to) - Date.parse(from)) / DAY_MS > MAX_COVERED_DAYS) {
+      throw new Error("calendrier Éclair : période invalide");
+    }
+    for (let day = from; day <= to; day = addDays(day, 1)) days.set(day, false);
+  }
+  for (const d of entry.days) days.set(date(d), true);
+  return [...days]
+    .map(([day, special]) => ({ date: day, special }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }

@@ -266,6 +266,21 @@ export const sobrietyDay = pgTable("sobriety_day", {
   importedAt: timestamp("imported_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * Calendriers de jours propres à une offre (T84 : jours Éclair TotalEnergies), globaux,
+ * importés avec le catalogue : chaque jour connu, spécial ou non.
+ */
+export const calendarDay = pgTable(
+  "calendar_day",
+  {
+    calendar: text("calendar", { enum: ["total-eclair"] }).notNull(),
+    date: date("date").notNull(),
+    special: boolean("special").notNull(),
+    importedAt: timestamp("imported_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.calendar, t.date] })],
+);
+
 /** Jour de sobriété corrigé à la main par le foyer (true : sobriété ; false : jour normal). */
 export const sobrietyOverride = pgTable(
   "sobriety_override",

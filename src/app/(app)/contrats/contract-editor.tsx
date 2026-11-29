@@ -290,6 +290,19 @@ function RuleEditor({
         />
         Seulement les jours rouges Tempo
       </label>
+      <label className="flex items-center gap-2 text-[13px]">
+        <input
+          type="checkbox"
+          checked={rule.onlyEclairDays === true}
+          onChange={(e) => {
+            const next = { ...rule, onlyEclairDays: true as const };
+            if (!e.target.checked) delete (next as { onlyEclairDays?: true }).onlyEclairDays;
+            onChange(next);
+          }}
+          className="size-4 accent-accent"
+        />
+        Seulement les jours Éclair (TotalEnergies)
+      </label>
       <MonthsField
         months={rule.months}
         onChange={(months) => {
@@ -539,7 +552,7 @@ export function GridFields({
             <span className="text-xs text-muted">
               Règles appliquées dans l&apos;ordre : la première qui couvre un moment fixe son prix.
               Chaque minute de la semaine doit être couverte, tous les mois de l&apos;année, par les
-              règles des jours normaux ; les jours de sobriété et les jours rouges, leurs règles
+              règles des jours normaux ; les jours de sobriété, rouges ou Éclair, leurs règles
               passent en tête.
             </span>
             <label className="flex items-start gap-2 text-[13px]">

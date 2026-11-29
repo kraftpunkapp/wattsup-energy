@@ -105,6 +105,12 @@ WattsUp vous rend service ? Vous pouvez soutenir son développement :
 
 ## Notes de version
 
+### 1.15.0 — 29 novembre 2026
+
+- **TotalEnergies Jours Éclair** rejoint la comparaison des offres du marché, avec les jours
+  Éclair réellement annoncés. Les jours dont le statut est inconnu sont signalés sous l'offre.
+- Une règle d'un contrat « sur mesure » peut être réservée aux jours Éclair.
+
 ### 1.14.0 — 28 novembre 2026
 
 - **Catalogue complet des offres du marché** : la source est passée à 141 offres de 26

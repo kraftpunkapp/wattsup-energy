@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { desc, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db";
-import { marketImport, marketOffer, marketSync, sobrietyDay, user } from "@/db/schema";
+import { calendarDay, marketImport, marketOffer, marketSync, sobrietyDay, user } from "@/db/schema";
 import { ForbiddenError } from "@/server/admin";
 import { getMarketCatalog } from "@/server/market/catalog";
 import { MANIFEST_PATH, type OfferSource } from "@/server/market/source";
@@ -45,15 +45,18 @@ function fakeSource(init: { sha: string; files: Record<string, string> }) {
 }
 
 const CALENDAR = "scripts/tarifs-lib/calendars/zenflex-sobriete.js";
+const ECLAIR = "scripts/tarifs-lib/calendars/total-eclair.js";
 const files = (paths: string[], overrides: Record<string, string> = {}) => ({
   [MANIFEST_PATH]: manifest(paths),
   [CALENDAR]: read(CALENDAR),
+  [ECLAIR]: read(ECLAIR),
   ...Object.fromEntries(paths.map((p) => [p, read(p)])),
   ...overrides,
 });
 
 beforeEach(async () => {
   await db.delete(sobrietyDay);
+  await db.delete(calendarDay);
   await db.delete(marketOffer);
   await db.delete(marketImport);
   await db.delete(marketSync);
@@ -208,5 +211,31 @@ describe("lecture pour l'administration", () => {
     ]);
     expect(catalog.offers[1]).toMatchObject({ provider: "EDF", regulated: true });
     expect(catalog.offers[1]?.priceUrl).toMatch(/^https:\/\/particulier\.edf\.fr\//);
+  });
+});
+
+describe("calendrier Éclair (T84)", () => {
+  it("importé avec le catalogue, jours Éclair et jours normaux connus", async () => {
+    const { source } = fakeSource({ sha: SHA_A, files: files([BLEU]) });
+    await syncMarket(source);
+    expect(await db.$count(calendarDay, eq(calendarDay.special, true))).toBe(40);
+    const normal = await db.select().from(calendarDay).where(eq(calendarDay.date, "2026-01-12"));
+    expect(normal).toMatchObject([{ calendar: "total-eclair", special: false }]);
+    const admin = await createTestHousehold("eclair-admin");
+    await db.update(user).set({ isAdmin: true }).where(eq(user.id, admin.userId));
+    const catalog = await getMarketCatalog({ ...admin, isAdmin: true });
+    expect(catalog.eclair).toEqual({ days: 40, last: "2026-11-23" });
+  });
+
+  it("calendrier illisible : le précédent reste, l'import le signale", async () => {
+    const first = fakeSource({ sha: SHA_A, files: files([BLEU]) });
+    await syncMarket(first.source);
+    const before = await db.$count(calendarDay);
+    const path = "scripts/tarifs-lib/calendars/total-eclair.js";
+    const second = fakeSource({ sha: SHA_B, files: files([BLEU], { [path]: "cassé" }) });
+    await syncMarket(second.source);
+    expect(await db.$count(calendarDay)).toBe(before);
+    const [last] = await db.select().from(marketImport).orderBy(desc(marketImport.at)).limit(1);
+    expect(last?.unreadable.join()).toContain("total-eclair");
   });
 });

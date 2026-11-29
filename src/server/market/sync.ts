@@ -1,10 +1,12 @@
 import { desc, notInArray } from "drizzle-orm";
 import { db } from "@/db";
-import { marketImport, marketOffer, marketSync, sobrietyDay } from "@/db/schema";
+import { calendarDay, marketImport, marketOffer, marketSync, sobrietyDay } from "@/db/schema";
 import { findCallArguments } from "@/domain/market/literal";
 import {
   describeOffer,
   diffCatalogs,
+  ECLAIR_CALENDAR_PATH,
+  parseEclairCalendar,
   parseManifest,
   parseSobrietyCalendar,
   parseSourceTariff,
@@ -74,7 +76,14 @@ async function readCatalog(source: OfferSource, sha: string) {
   } catch (err) {
     unreadable.push(`${SOBRIETY_CALENDAR_PATH} : ${(err as Error).message}`);
   }
-  return { offers: [...offers.values()], unreadable, sobriety };
+  // Jours Éclair (T84) : même règle.
+  let eclair: ReturnType<typeof parseEclairCalendar> | null = null;
+  try {
+    eclair = parseEclairCalendar(await source.file(sha, ECLAIR_CALENDAR_PATH));
+  } catch (err) {
+    unreadable.push(`${ECLAIR_CALENDAR_PATH} : ${(err as Error).message}`);
+  }
+  return { offers: [...offers.values()], unreadable, sobriety, eclair };
 }
 
 async function saveState(values: Partial<typeof marketSync.$inferInsert>) {
@@ -88,14 +97,16 @@ async function run(source: OfferSource, force: boolean, now: Date): Promise<Mark
   try {
     const commit = await source.latestCommit();
     const [state] = await db.select().from(marketSync);
-    // Commit inchangé : rien à relire, sauf si le calendrier Zen Flex n'a jamais été importé
+    // Commit inchangé : rien à relire, sauf si un calendrier n'a jamais été importé
     // (instance mise à jour après le dernier import du catalogue).
-    if (!force && state?.sourceCommit === commit.sha && (await db.$count(sobrietyDay)) > 0) {
+    const calendars = async () =>
+      (await db.$count(sobrietyDay)) > 0 && (await db.$count(calendarDay)) > 0;
+    if (!force && state?.sourceCommit === commit.sha && (await calendars())) {
       await saveState({ checkedAt: now, status: "ok", error: null });
       return { status: "unchanged", commit: commit.sha };
     }
 
-    const { offers, unreadable, sobriety } = await readCatalog(source, commit.sha);
+    const { offers, unreadable, sobriety, eclair } = await readCatalog(source, commit.sha);
     if (offers.length === 0) throw new Error("aucune offre lisible dans le catalogue");
     const today = localParts(now, "Europe/Paris").date;
     const compared = offers.filter(
@@ -122,6 +133,16 @@ async function run(source: OfferSource, force: boolean, now: Date): Promise<Mark
         await tx.delete(sobrietyDay);
         if (sobriety.length > 0) {
           await tx.insert(sobrietyDay).values(sobriety.map((date) => ({ date, importedAt: now })));
+        }
+      }
+      if (eclair) {
+        await tx.delete(calendarDay);
+        if (eclair.length > 0) {
+          await tx
+            .insert(calendarDay)
+            .values(
+              eclair.map((d) => ({ calendar: "total-eclair" as const, ...d, importedAt: now })),
+            );
         }
       }
       await tx.insert(marketImport).values({

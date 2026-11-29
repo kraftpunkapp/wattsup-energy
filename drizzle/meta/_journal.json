@@ -232,6 +232,13 @@
       "when": 1793122650081,
       "tag": "0032_drop-battery-state",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795979887944,
+      "tag": "0033_calendar-day",
+      "breakpoints": true
     }
   ]
 }

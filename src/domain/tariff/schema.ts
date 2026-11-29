@@ -62,6 +62,7 @@ const custom = z.object({
         months: z.array(z.number().int()).max(12).optional(),
         onlySobrietyDays: z.literal(true).optional(),
         onlyTempoRed: z.literal(true).optional(),
+        onlyEclairDays: z.literal(true).optional(),
       }),
     )
     .superRefine((rules, ctx) => {

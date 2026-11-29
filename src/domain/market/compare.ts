@@ -50,6 +50,7 @@ export interface MarketRow {
   assumedOffPeak: boolean;
   approximate: boolean;
   assumedTempoDays: number;
+  assumedEclairDays: number;
   assumedSpotHours: number;
   priceUrl: string | null;
   subscriptionUrl: string | null;
@@ -165,6 +166,7 @@ export function compareMarket(
         assumedOffPeak: c.assumedOffPeak,
         approximate: r.approximate,
         assumedTempoDays: r.assumedTempoDays,
+        assumedEclairDays: r.assumedEclairDays,
         assumedSpotHours: r.assumedSpotHours,
         priceUrl: c.definition.price_url || null,
         subscriptionUrl: c.definition.subscription_url || null,

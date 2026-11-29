@@ -107,6 +107,7 @@ export function simulationSavings(
     timezone: string;
     tempoColor?: (day: string) => TempoColor | undefined;
     sobrietyDay?: (day: string) => boolean;
+    eclairDay?: (day: string) => boolean | undefined;
     /** Cours spot, pour un contrat au prix spot ou indexé. */
     spotPrice?: (start: Date) => number | undefined;
     spotFallback?: number;
@@ -129,6 +130,7 @@ export function simulationSavings(
         period: { from: "2000-01-01", to: "2000-01-01" },
         tempoColor: o.tempoColor,
         sobrietyDay: o.sobrietyDay,
+        eclairDay: o.eclairDay,
         spotPrice: o.spotPrice,
         spotFallback: o.spotFallback,
       },

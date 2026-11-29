@@ -29,6 +29,7 @@ export interface ComparedRow {
   deltaAnnualCents: number | null;
   approximate: boolean;
   assumedTempoDays: number;
+  assumedEclairDays: number;
   /** Heures sans prix spot connu, estimées au prix moyen. */
   assumedSpotHours: number;
   assumedOffPeak: boolean;
@@ -184,6 +185,7 @@ function Extras({ row }: { row: ComparedRow }) {
       {(row.assumedOffPeak ||
         row.approximate ||
         row.assumedTempoDays > 0 ||
+        row.assumedEclairDays > 0 ||
         row.assumedSpotHours > 0) && (
         <span className="text-[11px] text-warning-ink text-pretty">
           {row.assumedOffPeak &&
@@ -192,6 +194,8 @@ function Extras({ row }: { row: ComparedRow }) {
             "Simulation approximative : passez en envoi horaire pour plus de précision. "}
           {row.assumedTempoDays > 0 &&
             `${plural(row.assumedTempoDays, "jour", "jours")} de couleur inconnue, supposé${row.assumedTempoDays > 1 ? "s" : ""} bleu${row.assumedTempoDays > 1 ? "s" : ""}. `}
+          {row.assumedEclairDays > 0 &&
+            `${plural(row.assumedEclairDays, "jour", "jours")} hors du calendrier Éclair, supposé${row.assumedEclairDays > 1 ? "s normaux" : " normal"} : le coût peut être sous-estimé. `}
           {row.assumedSpotHours > 0 &&
             `${plural(row.assumedSpotHours, "heure", "heures")} sans prix spot connu, estimée${row.assumedSpotHours > 1 ? "s" : ""} au prix moyen.`}
         </span>

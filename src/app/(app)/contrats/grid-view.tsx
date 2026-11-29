@@ -250,6 +250,7 @@ export function GridView({ contract, date }: { contract: Contract; date: string 
                   [
                     r.onlySobrietyDays ? "jours de sobriété" : null,
                     r.onlyTempoRed ? "jours rouges Tempo" : null,
+                    r.onlyEclairDays ? "jours Éclair" : null,
                     monthsLabel(r.months),
                   ]
                     .filter(Boolean)

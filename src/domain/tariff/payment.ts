@@ -120,7 +120,7 @@ export function analyzePayment(input: {
   current: { contract: Contract; startDate: string | null };
   pricing: Pick<
     PricingContext,
-    "timezone" | "tempoColor" | "sobrietyDay" | "spotPrice" | "spotFallback"
+    "timezone" | "tempoColor" | "sobrietyDay" | "eclairDay" | "spotPrice" | "spotFallback"
   >;
 }): PaymentAnalysis {
   const { payment, today, periodDays, pricing } = input;
