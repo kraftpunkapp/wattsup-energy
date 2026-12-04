@@ -12,9 +12,10 @@ import { UsersTable, type UserRow } from "./users-table";
 export const metadata = { title: "Utilisateurs · WattsUp Energy" };
 
 const day = (d: Date) => d.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
+const stamp = (d: Date) => d.toLocaleString("fr-FR", { timeZone: "Europe/Paris" });
 
 /**
- * Administration (SPEC §9, Utilisateurs) : comptes de l'instance, désactivation, suppression,
+ * Administration (SPEC §9, Utilisateurs) : comptes de l'instance, veille, désactivation, suppression,
  * et mode d'inscription.
  */
 export default async function UsersPage() {
@@ -28,6 +29,10 @@ export default async function UsersPage() {
     email: u.email,
     createdOn: day(u.createdAt),
     disabledOn: u.disabledAt ? day(u.disabledAt) : null,
+    status: !u.disabledAt ? "active" : u.sleeping ? "asleep" : "disabled",
+    lastSeen: u.lastSeenAt
+      ? { ago: formatAgo(now - u.lastSeenAt.getTime()), at: stamp(u.lastSeenAt) }
+      : null,
     isAdmin: u.isAdmin,
     self: u.id === ctx.userId,
     profiles: u.profile ? activeProfileLabels(u.profile) : [],
@@ -36,17 +41,21 @@ export default async function UsersPage() {
     lastPush: {
       state: pushState(u.lastPushAt?.getTime() ?? null, now, u.granularity ?? "hourly"),
       ago: u.lastPushAt ? formatAgo(now - u.lastPushAt.getTime()) : null,
-      at: u.lastPushAt ? u.lastPushAt.toLocaleString("fr-FR", { timeZone: "Europe/Paris" }) : null,
+      at: u.lastPushAt ? stamp(u.lastPushAt) : null,
     },
   }));
-  const disabled = rows.filter((r) => r.disabledOn).length;
+  const count = (status: UserRow["status"], label: string) => {
+    const n = rows.filter((r) => r.status === status).length;
+    return n > 0 ? `, dont ${n} ${label}${n > 1 && label !== "en veille" ? "s" : ""}` : "";
+  };
   return (
     <>
       <PageHeader
         title="Utilisateurs"
-        subtitle={`Administration · ${rows.length} compte${rows.length > 1 ? "s" : ""}${
-          disabled > 0 ? `, dont ${disabled} désactivé${disabled > 1 ? "s" : ""}` : ""
-        }`}
+        subtitle={`Administration · ${rows.length} compte${rows.length > 1 ? "s" : ""}${count(
+          "asleep",
+          "en veille",
+        )}${count("disabled", "désactivé")}`}
       />
       <UsersTable rows={rows} />
       <div className="max-w-2xl">

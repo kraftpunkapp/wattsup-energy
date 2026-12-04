@@ -19,6 +19,10 @@ export const user = pgTable("user", {
   // jamais modifiable depuis l'interface ; compte désactivé par l'administrateur.
   isAdmin: boolean("is_admin").default(false).notNull(),
   disabledAt: timestamp("disabled_at", { withTimezone: true }),
+  /** Compte coupé « en veille » : comme désactivé, mais la prochaine connexion le réactive. */
+  sleeping: boolean("sleeping").default(false).notNull(),
+  /** Dernière visite de l'interface (à l'heure près) ; null tant qu'aucune n'est connue. */
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
   /** Thème de l'interface (T43) : clair par défaut, sombre ou celui de l'appareil. */
   theme: text("theme", { enum: ["light", "dark", "auto"] })
     .default("light")

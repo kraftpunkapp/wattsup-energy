@@ -7,7 +7,7 @@ import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { NAME_MAX, signupAllowed, validName } from "@/domain/signup";
 import { confirmEmailEmail, resetPasswordEmail } from "@/domain/mail";
-import { promoteFirstAdmin } from "./admin";
+import { promoteFirstAdmin, wakeUser } from "./admin";
 import { ensureHousehold } from "./household";
 import { getSignupPolicy } from "./instance";
 import { mailConfigured, sendMail } from "./mail";
@@ -122,12 +122,15 @@ export const auth = betterAuth({
       create: {
         // Compte désactivé par l'administrateur : connexion refusée, mot de passe juste ou non
         // vérifié avant (le message ne révèle donc rien à qui ne connaît pas le mot de passe).
+        // Compte en veille : cette connexion réussie le réactive.
         before: async (s) => {
           const [row] = await db
-            .select({ disabledAt: schema.user.disabledAt })
+            .select({ disabledAt: schema.user.disabledAt, sleeping: schema.user.sleeping })
             .from(schema.user)
             .where(eq(schema.user.id, s.userId));
-          if (row?.disabledAt) {
+          if (row?.sleeping) {
+            await wakeUser(s.userId);
+          } else if (row?.disabledAt) {
             throw new APIError("FORBIDDEN", {
               message: "Ce compte est désactivé. Contactez l'administrateur de l'instance.",
             });

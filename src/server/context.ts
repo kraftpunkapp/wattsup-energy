@@ -2,6 +2,7 @@ import { cache } from "react";
 import type { EnergyProfile, HouseholdSettings } from "@/db/schema";
 import { ensureHousehold } from "./household";
 import { getSession } from "./session";
+import { recordVisit } from "./visits";
 
 // Seul point d'accès aux données métier (SPEC §5). Convention : chaque opération
 // serveur s'écrit `operation(ctx, input)` et filtre par ctx.householdId ; la Server
@@ -62,6 +63,7 @@ export async function householdContextFor(
 export const getHouseholdContext = cache(async (): Promise<HouseholdContext> => {
   const session = await getSession();
   if (!session) throw new UnauthorizedError();
+  await recordVisit(session.user.id);
   return householdContextFor(
     session.user.id,
     session.user.name,

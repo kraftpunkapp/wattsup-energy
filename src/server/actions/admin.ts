@@ -4,7 +4,13 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { parseContactTexts } from "@/domain/instance-texts";
 import { parseSignupSettings, type SignupMode } from "@/domain/signup";
-import { AdminError, deleteUserAsAdmin, ForbiddenError, setUserDisabled } from "../admin";
+import {
+  AdminError,
+  deleteUserAsAdmin,
+  ForbiddenError,
+  setUserStatus,
+  type UserStatus,
+} from "../admin";
 import { getHouseholdContext } from "../context";
 import { updateContactTexts, updateSignupPolicy } from "../instance";
 import { GitHubOfferSource } from "../market/source";
@@ -27,15 +33,18 @@ async function run(fn: () => Promise<boolean>): Promise<AdminActionResult> {
   }
 }
 
-/** Désactive ou réactive un compte (administrateur seulement). */
-export async function setUserDisabledAction(
+const userStatus = z.enum(["active", "asleep", "disabled"]);
+
+/** Met en veille, désactive ou réactive un compte (administrateur seulement). */
+export async function setUserStatusAction(
   id: string,
-  disabled: boolean,
+  status: UserStatus,
 ): Promise<AdminActionResult> {
   const p = userId.safeParse(id);
-  if (!p.success) return { ok: false, errors: ["compte introuvable"] };
+  const st = userStatus.safeParse(status);
+  if (!p.success || !st.success) return { ok: false, errors: ["compte introuvable"] };
   const ctx = await getHouseholdContext();
-  return run(() => setUserDisabled(ctx, p.data, disabled === true));
+  return run(() => setUserStatus(ctx, p.data, st.data));
 }
 
 /** Supprime un compte et toutes ses données (administrateur seulement). */

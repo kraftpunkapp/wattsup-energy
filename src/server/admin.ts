@@ -43,7 +43,11 @@ export interface AdminUser {
   email: string;
   createdAt: Date;
   isAdmin: boolean;
+  /** Début de la veille ou de la désactivation ; null si le compte est actif. */
   disabledAt: Date | null;
+  sleeping: boolean;
+  /** Dernière visite de l'interface ; null si aucune connue. */
+  lastSeenAt: Date | null;
   /** Profil énergétique du foyer ; null si le foyer n'a pas encore été créé. */
   profile: EnergyProfile | null;
   /** Postes de consommation créés. */
@@ -70,6 +74,8 @@ export async function listUsers(ctx: HouseholdContext): Promise<AdminUser[]> {
       createdAt: user.createdAt,
       isAdmin: user.isAdmin,
       disabledAt: user.disabledAt,
+      sleeping: user.sleeping,
+      lastSeenAt: user.lastSeenAt,
       profile: household.profile,
       categories: sql<number>`(select count(*) from ${category} where ${category.householdId} = ${household.id})::int`,
       values: sql<number>`(select count(*) from ${energyInterval} where ${energyInterval.householdId} = ${household.id})::int`,
@@ -93,25 +99,41 @@ async function target(ctx: HouseholdContext, userId: string) {
   return row ?? null;
 }
 
+/** Actif, en veille (réactivé à la prochaine connexion) ou désactivé. */
+export type UserStatus = "active" | "asleep" | "disabled";
+
 /**
- * Désactive (sessions fermées, connexion et envois Home Assistant refusés) ou réactive un
- * compte. Les données sont conservées. false si le compte n'existe pas.
+ * Change le statut d'un compte. En veille comme désactivé : sessions fermées, envois Home
+ * Assistant et notifications coupés, données conservées ; seule la veille se lève à la
+ * connexion. false si le compte n'existe pas.
  */
-export async function setUserDisabled(
+export async function setUserStatus(
   ctx: HouseholdContext,
   userId: string,
-  disabled: boolean,
+  status: UserStatus,
 ): Promise<boolean> {
   if (!(await target(ctx, userId))) return false;
+  const off = status !== "active";
   return db.transaction(async (tx) => {
     const rows = await tx
       .update(user)
-      .set({ disabledAt: disabled ? new Date() : null })
+      .set({ disabledAt: off ? new Date() : null, sleeping: status === "asleep" })
       .where(and(eq(user.id, userId), eq(user.isAdmin, false)))
       .returning({ id: user.id });
-    if (disabled) await tx.delete(session).where(eq(session.userId, userId));
+    if (off) await tx.delete(session).where(eq(session.userId, userId));
     return rows.length > 0;
   });
+}
+
+/**
+ * Réactive un compte en veille qui vient de se connecter (appelée par Better Auth, une fois
+ * le mot de passe vérifié). Sans effet sur un compte désactivé.
+ */
+export async function wakeUser(userId: string): Promise<void> {
+  await db
+    .update(user)
+    .set({ disabledAt: null, sleeping: false })
+    .where(and(eq(user.id, userId), eq(user.sleeping, true)));
 }
 
 /** Supprime un compte, son foyer et toutes ses données (cascade). false s'il n'existe pas. */

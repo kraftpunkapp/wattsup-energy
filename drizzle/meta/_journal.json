@@ -239,6 +239,13 @@
       "when": 1795979887944,
       "tag": "0033_calendar-day",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796369390898,
+      "tag": "0034_user-sleep-last-visit",
+      "breakpoints": true
     }
   ]
 }

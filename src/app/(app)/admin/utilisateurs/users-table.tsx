@@ -5,18 +5,21 @@ import { useState, useTransition } from "react";
 import { Badge, button, Icon } from "@/components/ui";
 import type { PushState } from "@/domain/ingest/push-state";
 import { formatNumber } from "@/lib/format";
-import { deleteUserAction, setUserDisabledAction } from "@/server/actions/admin";
+import { deleteUserAction, setUserStatusAction } from "@/server/actions/admin";
 
-// Liste des comptes de l'instance (administrateur). Désactiver garde les données et se
-// réactive ; supprimer est définitif et se confirme sur la ligne. Ni l'un ni l'autre sur un
-// compte administrateur.
+// Liste des comptes de l'instance (administrateur). Mettre en veille ou désactiver garde les
+// données et se réactive (la veille se lève aussi à la prochaine connexion) ; supprimer est
+// définitif et se confirme sur la ligne. Rien de cela sur un compte administrateur.
 
 export interface UserRow {
   id: string;
   name: string;
   email: string;
   createdOn: string;
+  /** Début de la veille ou de la désactivation. */
   disabledOn: string | null;
+  status: "active" | "asleep" | "disabled";
+  lastSeen: { ago: string; at: string } | null;
   isAdmin: boolean;
   self: boolean;
   profiles: string[];
@@ -69,14 +72,41 @@ function Actions({ row }: { row: UserRow }) {
         </div>
       ) : (
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => run(() => setUserDisabledAction(row.id, !row.disabledOn))}
-            className={`${button.secondary} h-8`}
-          >
-            {row.disabledOn ? "Réactiver" : "Désactiver"}
-          </button>
+          {/* L'un sous l'autre : la table tient sans défiler sur un écran de bureau. */}
+          <div className="flex flex-col items-stretch gap-1.5">
+            {row.status !== "active" && (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => run(() => setUserStatusAction(row.id, "active"))}
+                className={`${button.secondary} h-8`}
+              >
+                Réactiver
+              </button>
+            )}
+            {row.status === "active" && (
+              <button
+                type="button"
+                disabled={pending}
+                title="Coupe le compte jusqu'à sa prochaine connexion"
+                onClick={() => run(() => setUserStatusAction(row.id, "asleep"))}
+                className={`${button.secondary} h-8 whitespace-nowrap`}
+              >
+                Mettre en veille
+              </button>
+            )}
+            {row.status !== "disabled" && (
+              <button
+                type="button"
+                disabled={pending}
+                title="Coupe le compte et refuse la connexion"
+                onClick={() => run(() => setUserStatusAction(row.id, "disabled"))}
+                className={`${button.secondary} h-8`}
+              >
+                Désactiver
+              </button>
+            )}
+          </div>
           <button
             type="button"
             aria-label={`Supprimer le compte de ${row.name}`}
@@ -98,13 +128,13 @@ function Actions({ row }: { row: UserRow }) {
 }
 
 export function UsersTable({ rows }: { rows: UserRow[] }) {
-  const th = "px-4 py-2.5 text-left text-[11px] font-medium whitespace-nowrap text-muted";
-  const td = "px-4 py-3 align-top";
+  const th = "px-3 py-2.5 text-left text-[11px] font-medium whitespace-nowrap text-muted";
+  const td = "px-3 py-3 align-top";
   return (
     // relative : le libellé sr-only de la colonne Actions reste dans le cadre qui défile
     // (sinon il élargit la page sur mobile).
     <div className="relative overflow-x-auto rounded-card border border-border bg-surface">
-      <table className="w-full min-w-[980px] border-collapse text-[13px]">
+      <table className="w-full min-w-[1040px] border-collapse text-[13px]">
         <thead>
           <tr className="border-b border-track">
             <th className={th}>Utilisateur</th>
@@ -113,6 +143,7 @@ export function UsersTable({ rows }: { rows: UserRow[] }) {
             <th className={`${th} text-right`}>Postes</th>
             <th className={`${th} text-right`}>Valeurs importées</th>
             <th className={th}>Dernier envoi HA</th>
+            <th className={th}>Dernière visite</th>
             <th className={th}>Statut</th>
             <th className={`${th} text-right`}>
               <span className="sr-only">Actions</span>
@@ -157,12 +188,19 @@ export function UsersTable({ rows }: { rows: UserRow[] }) {
                   {r.lastPush.ago ?? <span className="text-subtle">aucun sur 30 j</span>}
                 </span>
               </td>
+              <td className={`${td} whitespace-nowrap`}>
+                {r.lastSeen ? (
+                  <span title={r.lastSeen.at}>{r.lastSeen.ago}</span>
+                ) : (
+                  <span className="text-subtle">inconnue</span>
+                )}
+              </td>
               <td className={td}>
                 {r.isAdmin ? (
                   <Badge tone="warning">Administrateur</Badge>
-                ) : r.disabledOn ? (
+                ) : r.status !== "active" ? (
                   <span className="flex flex-col items-start gap-0.5">
-                    <Badge>Désactivé</Badge>
+                    <Badge>{r.status === "asleep" ? "En veille" : "Désactivé"}</Badge>
                     <span className="text-[11px] text-subtle">depuis le {r.disabledOn}</span>
                   </span>
                 ) : (

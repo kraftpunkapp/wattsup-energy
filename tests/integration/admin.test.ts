@@ -11,7 +11,7 @@ import {
   deleteUserAsAdmin,
   ForbiddenError,
   listUsers,
-  setUserDisabled,
+  setUserStatus,
 } from "@/server/admin";
 import { auth } from "@/server/auth";
 import { createCategory } from "@/server/categories";
@@ -25,6 +25,7 @@ import { APPLIANCE_PRESETS } from "@/domain/forecast/appliances";
 import { dismissAlert } from "@/server/alerts";
 import { ingest } from "@/server/ingest/persist";
 import { createIngestToken, verifyIngestToken } from "@/server/ingest/token";
+import { recordVisit } from "@/server/visits";
 import { createTestHousehold, describeTenantIsolation } from "../helpers/tenancy";
 
 const PASSWORD = "motdepasse-de-test";
@@ -38,6 +39,14 @@ async function createAdmin(): Promise<HouseholdContext> {
 
 const emailOf = async (userId: string) =>
   (await db.select({ email: user.email }).from(user).where(eq(user.id, userId)))[0]?.email ?? "";
+
+const statusOf = async (userId: string) =>
+  (
+    await db
+      .select({ disabledAt: user.disabledAt, sleeping: user.sleeping })
+      .from(user)
+      .where(eq(user.id, userId))
+  )[0];
 
 const signIn = async (userId: string) =>
   auth.api.signInEmail({ body: { email: await emailOf(userId), password: PASSWORD } });
@@ -175,14 +184,63 @@ describe("compte administrateur", () => {
     await signIn(b.userId);
     expect(await db.$count(session, eq(session.userId, b.userId))).toBeGreaterThan(0);
 
-    expect(await setUserDisabled(admin, b.userId, true)).toBe(true);
+    expect(await setUserStatus(admin, b.userId, "disabled")).toBe(true);
     expect(await db.$count(session, eq(session.userId, b.userId))).toBe(0);
     await expect(signIn(b.userId)).rejects.toThrow(/désactivé/);
     expect(await verifyIngestToken(`Bearer ${token}`)).toBeNull();
 
-    expect(await setUserDisabled(admin, b.userId, false)).toBe(true);
+    expect(await setUserStatus(admin, b.userId, "active")).toBe(true);
     expect((await signIn(b.userId)).token).toBeTruthy();
     expect(await verifyIngestToken(`Bearer ${token}`)).not.toBeNull();
+  });
+
+  it("veille : même coupure, mais la première connexion réussie réactive le compte", async () => {
+    const admin = await createAdmin();
+    const b = await createTestHousehold("b");
+    const { token } = await createIngestToken(b);
+    await signIn(b.userId);
+
+    expect(await setUserStatus(admin, b.userId, "asleep")).toBe(true);
+    expect(await db.$count(session, eq(session.userId, b.userId))).toBe(0);
+    expect(await verifyIngestToken(`Bearer ${token}`)).toBeNull();
+
+    // Mauvais mot de passe : le compte reste en veille.
+    await expect(
+      auth.api.signInEmail({
+        body: { email: await emailOf(b.userId), password: "faux-mot-de-passe" },
+      }),
+    ).rejects.toThrow();
+    expect(await statusOf(b.userId)).toMatchObject({ sleeping: true });
+    expect((await statusOf(b.userId))?.disabledAt).toBeInstanceOf(Date);
+
+    expect((await signIn(b.userId)).token).toBeTruthy();
+    expect(await statusOf(b.userId)).toEqual({ disabledAt: null, sleeping: false });
+    expect(await verifyIngestToken(`Bearer ${token}`)).not.toBeNull();
+  });
+
+  it("désactiver un compte en veille : la connexion ne le réactive plus", async () => {
+    const admin = await createAdmin();
+    const b = await createTestHousehold("b");
+    await setUserStatus(admin, b.userId, "asleep");
+    await setUserStatus(admin, b.userId, "disabled");
+    await expect(signIn(b.userId)).rejects.toThrow(/désactivé/);
+    expect(await statusOf(b.userId)).toMatchObject({ sleeping: false });
+  });
+
+  it("dernière visite : enregistrée, puis rafraîchie au plus une fois par heure", async () => {
+    const admin = await createAdmin();
+    const b = await createTestHousehold("b");
+    const seen = async () => (await listUsers(admin)).find((r) => r.id === b.userId)?.lastSeenAt;
+    expect(await seen()).toBeNull();
+
+    const t0 = new Date("2026-10-01T10:00:00Z");
+    await recordVisit(b.userId, t0);
+    expect(await seen()).toEqual(t0);
+    await recordVisit(b.userId, new Date("2026-10-01T10:59:00Z"));
+    expect(await seen()).toEqual(t0);
+    const t1 = new Date("2026-10-01T11:01:00Z");
+    await recordVisit(b.userId, t1);
+    expect(await seen()).toEqual(t1);
   });
 
   it("supprimer : compte, foyer et toutes les tables du foyer vidés (aucune ligne restante)", async () => {
@@ -224,7 +282,7 @@ describe("compte administrateur", () => {
   it("jamais sur son propre compte ni sur un autre administrateur", async () => {
     const admin = await createAdmin();
     const other = await createAdmin();
-    await expect(setUserDisabled(admin, admin.userId, true)).rejects.toThrow(AdminError);
+    await expect(setUserStatus(admin, admin.userId, "asleep")).rejects.toThrow(AdminError);
     await expect(deleteUserAsAdmin(admin, admin.userId)).rejects.toThrow(AdminError);
     await expect(deleteUserAsAdmin(admin, other.userId)).rejects.toThrow(AdminError);
     expect(await db.$count(user, eq(user.id, other.userId))).toBe(1);
@@ -238,7 +296,7 @@ describe("compte administrateur", () => {
 
 describeTenantIsolation("désactiver un compte (non administrateur)", {
   setup: async (b) => b.userId,
-  attempt: (a, id) => setUserDisabled(a, id, true),
+  attempt: (a, id) => setUserStatus(a, id, "disabled"),
   expect: "throws",
   untouched: async (_b, id) => {
     const [row] = await db.select().from(user).where(eq(user.id, id));

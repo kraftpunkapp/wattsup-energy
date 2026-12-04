@@ -89,7 +89,13 @@ export async function exportData(ctx: HouseholdContext, now = new Date()) {
     ideas,
   ] = await Promise.all([
     db
-      .select({ name: user.name, email: user.email, createdAt: user.createdAt, theme: user.theme })
+      .select({
+        name: user.name,
+        email: user.email,
+        createdAt: user.createdAt,
+        theme: user.theme,
+        lastSeenAt: user.lastSeenAt,
+      })
       .from(user)
       .where(eq(user.id, ctx.userId)),
     db
