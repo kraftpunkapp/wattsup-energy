@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Alert } from "@/domain/alerts";
-import { alertsPush, deviceLabel } from "@/domain/push";
+import { alertsPush, deviceLabel, isPushEndpoint } from "@/domain/push";
 
 describe("deviceLabel", () => {
   it("navigateur et système", () => {
@@ -48,5 +48,37 @@ describe("alertsPush", () => {
       url: "/",
     });
     expect(alertsPush([])).toBeNull();
+  });
+});
+
+describe("isPushEndpoint", () => {
+  it.each([
+    "https://fcm.googleapis.com/fcm/send/abc:def",
+    "https://updates.push.services.mozilla.com/wpush/v2/abc",
+    "https://web.push.apple.com/QGoDe",
+    "https://wns2-par02p.notify.windows.com/w/?token=abc",
+  ])("accepte %s", (endpoint) => {
+    expect(isPushEndpoint(endpoint)).toBe(true);
+  });
+
+  it.each([
+    "http://fcm.googleapis.com/fcm/send/abc",
+    "https://exemple.fr/fcm/send/abc",
+    "https://fcm.googleapis.com.exemple.fr/abc",
+    "https://fcm.googleapis.com:8443/abc",
+    "https://user:mdp@fcm.googleapis.com/abc",
+    "https://notify.windows.com.exemple.fr/abc",
+    "https://localhost/abc",
+    "https://169.254.169.254/latest/meta-data",
+    "pas une adresse",
+    // web-push se connecte avec `url.parse`, qui ne découpe pas l'hôte comme `new URL` :
+    // ces adresses joindraient 127.0.0.1, postgres-partage et evil.example.
+    "https://127.0.0.1%61.notify.windows.com/x",
+    "https://postgres-partage;.notify.windows.com/x",
+    "https://evil.example%61.notify.windows.com/x",
+    // Au-delà de 255 caractères, `url.parse` rend un hôte vide : la requête irait à localhost.
+    `https://${"a".repeat(260)}.notify.windows.com/x`,
+  ])("refuse %s", (endpoint) => {
+    expect(isPushEndpoint(endpoint)).toBe(false);
   });
 });

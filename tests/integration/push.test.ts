@@ -8,6 +8,7 @@ import {
   deletePushSubscription,
   listPushDevices,
   pushAlerts,
+  pushToHousehold,
   savePushSubscription,
   type PushSender,
 } from "@/server/push";
@@ -16,7 +17,7 @@ import { createTestHousehold, describeTenantIsolation } from "../helpers/tenancy
 const ANDROID =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Mobile Safari/537.36";
 const sub = (ctx: HouseholdContext, n = 1) => ({
-  endpoint: `https://push.example.test/${ctx.householdId}/${n}`,
+  endpoint: `https://fcm.googleapis.com/fcm/send/${ctx.householdId}-${n}`,
   p256dh: "cle-publique",
   auth: "secret",
 });
@@ -43,6 +44,35 @@ describe("notifications push", () => {
     expect(await listPushDevices(ctx)).toEqual([]);
   });
 
+  it("adresse hors des services push : abonnement refusé", async () => {
+    const ctx = await createTestHousehold("push");
+    const saved = await savePushSubscription(
+      ctx,
+      { ...sub(ctx), endpoint: "https://postgres-partage/x" },
+      ANDROID,
+    );
+    expect(saved).toBe(false);
+    expect(await listPushDevices(ctx)).toEqual([]);
+  });
+
+  it("adresse refusée déjà en base : rien n'est envoyé, l'abonnement est supprimé", async () => {
+    const ctx = await createTestHousehold("push");
+    await db.insert(pushSubscription).values({
+      ...sub(ctx),
+      endpoint: `https://127.0.0.1%61.notify.windows.com/${ctx.householdId}`,
+      householdId: ctx.householdId,
+      label: "Chrome sur Android",
+    });
+    const sent: string[] = [];
+    const send: PushSender = async (s) => {
+      sent.push(s.endpoint);
+    };
+    const payload = { title: "Essai", body: "Essai", url: "/compte", tag: "essai" };
+    expect(await pushToHousehold(ctx, payload, send)).toBe(0);
+    expect(sent).toEqual([]);
+    expect(await listPushDevices(ctx)).toEqual([]);
+  });
+
   it("alerte poussée une fois sur chaque appareil ; abonnement expiré supprimé", async () => {
     const now = new Date();
     const ctx = await silentHousehold(now);
@@ -50,7 +80,7 @@ describe("notifications push", () => {
     await savePushSubscription(ctx, sub(ctx, 2), ANDROID);
     const bodies: string[] = [];
     const send: PushSender = async (s, body) => {
-      if (s.endpoint.endsWith("/2")) throw Object.assign(new Error("Gone"), { statusCode: 410 });
+      if (s.endpoint.endsWith("-2")) throw Object.assign(new Error("Gone"), { statusCode: 410 });
       bodies.push(body);
     };
     expect(await pushAlerts(ctx, { now, send })).toBe(1);

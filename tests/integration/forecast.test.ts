@@ -317,7 +317,7 @@ describe("notification du soir « Créneaux de demain » (T74)", () => {
     });
     await db.insert(pushSubscription).values({
       householdId: ctx.householdId,
-      endpoint: `https://push.test/${ctx.householdId}`,
+      endpoint: `https://fcm.googleapis.com/fcm/send/${ctx.householdId}`,
       p256dh: "cle",
       auth: "secret",
       label: "Test",

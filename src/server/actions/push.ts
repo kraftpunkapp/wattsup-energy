@@ -16,13 +16,13 @@ export async function subscribePushAction(raw: unknown): Promise<{ ok: boolean }
   const p = subscription.safeParse(raw);
   if (!p.success) return { ok: false };
   const ctx = await getHouseholdContext();
-  await savePushSubscription(
+  const ok = await savePushSubscription(
     ctx,
     { endpoint: p.data.endpoint, p256dh: p.data.keys.p256dh, auth: p.data.keys.auth },
     (await headers()).get("user-agent"),
   );
   revalidatePath("/compte");
-  return { ok: true };
+  return { ok };
 }
 
 /** Désabonne un appareil du foyer (celui-ci ou un autre de la liste). */

@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import webpush from "web-push";
 import { db } from "@/db";
 import { household, pushSubscription, user } from "@/db/schema";
-import { alertsPush, deviceLabel, type PushPayload } from "@/domain/push";
+import { alertsPush, deviceLabel, isPushEndpoint, type PushPayload } from "@/domain/push";
 import { sendNewAlerts } from "./alerts";
 import { householdContextFor, type HouseholdContext } from "./context";
 
@@ -34,17 +34,22 @@ export interface PushSubscriptionInput {
   auth: string;
 }
 
-/** Abonne cet appareil (un appareil déjà connu passe au foyer qui s'abonne). */
+/**
+ * Abonne cet appareil (un appareil déjà connu passe au foyer qui s'abonne). Faux si l'adresse
+ * n'est pas celle d'un service push.
+ */
 export async function savePushSubscription(
   ctx: HouseholdContext,
   input: PushSubscriptionInput,
   userAgent: string | null,
-): Promise<void> {
+): Promise<boolean> {
+  if (!isPushEndpoint(input.endpoint)) return false;
   const values = { ...input, householdId: ctx.householdId, label: deviceLabel(userAgent) };
   await db
     .insert(pushSubscription)
     .values(values)
     .onConflictDoUpdate({ target: pushSubscription.endpoint, set: values });
+  return true;
 }
 
 export async function deletePushSubscription(
@@ -92,8 +97,8 @@ const webPushSender =
   };
 
 /**
- * Envoie une notification à tous les appareils du foyer ; un abonnement expiré (404, 410) est
- * supprimé. Renvoie le nombre d'appareils atteints.
+ * Envoie une notification à tous les appareils du foyer ; un abonnement expiré (404, 410) ou
+ * dont l'adresse n'est pas celle d'un service push est supprimé. Renvoie le nombre d'appareils atteints.
  */
 export async function pushToHousehold(
   ctx: HouseholdContext,
@@ -107,15 +112,21 @@ export async function pushToHousehold(
     .select()
     .from(pushSubscription)
     .where(eq(pushSubscription.householdId, ctx.householdId));
+  const remove = (id: string) => db.delete(pushSubscription).where(eq(pushSubscription.id, id));
   let delivered = 0;
   for (const s of subs) {
+    // Seconde barrière : une adresse enregistrée avant le filtre n'est jamais appelée.
+    if (!isPushEndpoint(s.endpoint)) {
+      await remove(s.id);
+      continue;
+    }
     try {
       await sender(s, JSON.stringify(payload));
       delivered += 1;
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode;
       if (status === 404 || status === 410) {
-        await db.delete(pushSubscription).where(eq(pushSubscription.id, s.id));
+        await remove(s.id);
       } else {
         console.error("[push] envoi impossible :", status ?? err);
       }

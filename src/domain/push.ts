@@ -1,7 +1,7 @@
 import type { Alert } from "./alerts";
 
-// Notifications push (SPEC §9, T49) : nom lisible d'un appareil et contenu d'une
-// notification d'alertes. Pur.
+// Notifications push (SPEC §9, T49) : nom lisible d'un appareil, adresses d'abonnement
+// acceptées et contenu d'une notification d'alertes. Pur.
 
 /** « Chrome sur Android », « Safari sur iPhone »… d'après l'en-tête User-Agent. */
 export function deviceLabel(userAgent: string | null): string {
@@ -32,6 +32,38 @@ export function deviceLabel(userAgent: string | null): string {
             : null;
   if (browser && os) return `${browser} sur ${os}`;
   return browser ?? os ?? "Appareil inconnu";
+}
+
+/** Services push des navigateurs : Chrome et dérivés, Firefox, Safari, Edge. */
+const PUSH_HOSTS = [
+  "fcm.googleapis.com",
+  "updates.push.services.mozilla.com",
+  "web.push.apple.com",
+];
+const PUSH_HOST_SUFFIXES = [".notify.windows.com"];
+// web-push se connecte avec `url.parse`, qui ne découpe pas l'hôte comme `new URL` : seuls ces
+// caractères, jusqu'à la première barre, sont lus pareil par les deux.
+const PLAIN_ORIGIN = /^https:\/\/[a-z0-9.-]+\//i;
+/** Longueur maximale d'un nom DNS ; au-delà de 255, `url.parse` rend un hôte vide. */
+const MAX_HOST = 253;
+
+/**
+ * Adresse d'abonnement acceptable : https vers un service push connu, sans port ni
+ * identifiants. Le serveur y envoie des requêtes : une adresse libre le ferait appeler un
+ * service interne (SSRF).
+ */
+export function isPushEndpoint(endpoint: string): boolean {
+  if (!PLAIN_ORIGIN.test(endpoint)) return false;
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.port !== "" || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  if (host.length > MAX_HOST) return false;
+  return PUSH_HOSTS.includes(host) || PUSH_HOST_SUFFIXES.some((s) => host.endsWith(s));
 }
 
 export interface PushPayload {
